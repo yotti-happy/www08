@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>LLMのしくみラボ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: 方眼ノートの上に、1本の縦の流れ（STEP 1→5）。各STEPは「説明→さわる」の順。 */
+:root{
+  --bg:#F3F6F8; --grid:#E2E8EE; --surface:#FFFFFF; --ink:#18212B; --muted:#5A6774;
+  --line:#CFD8E0; --accent:#0F7480; --accent-soft:#D5ECEE; --hi:#FFE15A; --hi-ink:#3A3000;
+  --ok:#1E7A3D; --ng:#B3261E;
+  --f-display:"Dela Gothic One","Hiragino Kaku Gothic StdN","Noto Sans JP",sans-serif;
+  --f-body:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#10151B; --grid:#18202A; --surface:#17202A; --ink:#E5EBF1; --muted:#9AA8B6;
+  --line:#2B3846; --accent:#4EC2CC; --accent-soft:#163A40; --hi:#D9B92E; --hi-ink:#1A1500;
+  --ok:#5FD08A; --ng:#FF8A80; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#10151B; --grid:#18202A; --surface:#17202A; --ink:#E5EBF1; --muted:#9AA8B6;
+  --line:#2B3846; --accent:#4EC2CC; --accent-soft:#163A40; --hi:#D9B92E; --hi-ink:#1A1500;
+  --ok:#5FD08A; --ng:#FF8A80; color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.85;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px;}
+.wrap{max-width:900px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:40px 80px}
+h1,h2{font-family:var(--f-display);font-weight:400;text-wrap:balance;letter-spacing:.02em;line-height:1.35;margin:0}
+h1{font-size:clamp(28px,5.4vw,46px)}
+h2{font-size:clamp(21px,3.4vw,28px)}
+h3{font-size:17px;margin:0;font-weight:700}
+p{margin:0}
+.lead{font-size:17px;max-width:40em;color:var(--muted)}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.14em;color:var(--accent);font-weight:600}
+mark{background:var(--hi);color:var(--hi-ink);padding:0 .15em;border-radius:2px}
+.num{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+button,select,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+header.hero{display:grid;gap:20px;margin-bottom:56px}
+.loop{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin-top:8px}
+.loop .box{flex:1 1 140px;min-width:0;background:var(--surface);border:1.5px solid var(--ink);border-radius:6px;padding:10px 12px}
+.loop .box b{display:block;font-size:15px}
+.loop .box small{color:var(--muted);font-size:13px;line-height:1.5;display:block}
+.loop .arrow{align-self:center;color:var(--muted);font-family:var(--f-mono)}
+.loop-back{font-size:14px;color:var(--accent);font-weight:700;margin-top:6px}
+
+section.step{display:grid;gap:18px;padding-block:44px;border-top:2px solid var(--ink)}
+.step-head{display:grid;gap:8px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px;display:grid;gap:14px;min-width:0}
+.note{font-size:14px;color:var(--muted);line-height:1.7}
+.callout{border-left:4px solid var(--hi);background:var(--surface);padding:12px 16px;font-size:15px}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.chip{display:inline-flex;flex-direction:column;align-items:center;border:1.5px solid var(--accent);border-radius:5px;padding:3px 8px 2px;background:var(--accent-soft);line-height:1.3}
+.chip .t{font-size:17px;font-weight:700}
+.chip .id{font-family:var(--f-mono);font-size:11px;color:var(--muted)}
+.chip.unk{border-style:dashed;border-color:var(--ng);background:transparent}
+.chip.prompt{border-color:var(--muted);background:transparent}
+.chip.new{background:var(--hi);color:var(--hi-ink);border-color:var(--hi)}
+.chip.new .id{color:var(--hi-ink)}
+
+input[type=text],textarea,select{background:var(--bg);border:1.5px solid var(--line);border-radius:6px;padding:8px 10px;width:100%}
+textarea{font-family:var(--f-body);font-size:14px;line-height:1.7;min-height:220px;resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{border:1.5px solid var(--ink);background:var(--surface);border-radius:6px;padding:7px 14px;cursor:pointer;font-weight:700;font-size:15px}
+.btn:hover{background:var(--accent-soft)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.pill{border:1.5px solid var(--line);background:transparent;border-radius:999px;padding:3px 12px;cursor:pointer;font-size:14px}
+.pill[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:700}
+
+.gen-text{font-size:20px;font-weight:700;line-height:1.6}
+.ctx-explain{font-size:15px}
+.bars{display:grid;gap:4px}
+.bar{display:grid;grid-template-columns:minmax(5.5em,8em) 1fr 4.2em;gap:10px;align-items:center;border:none;background:none;padding:3px 4px;border-radius:4px;text-align:left;cursor:pointer;width:100%}
+.bar:hover:not(:disabled){background:var(--accent-soft)}
+.bar:disabled{cursor:default}
+.bar .lab{font-weight:700;overflow-wrap:anywhere}
+.bar .lab small{font-family:var(--f-mono);font-weight:400;color:var(--muted);font-size:11px;margin-left:4px}
+.bar .track{height:14px;background:var(--grid);border-radius:3px;overflow:hidden}
+.bar .fill{height:100%;background:var(--accent);border-radius:3px;transition:width .3s}
+.bar.picked .fill{background:var(--hi)}
+.bar .pct{font-family:var(--f-mono);font-variant-numeric:tabular-nums;text-align:right;font-size:14px}
+.roulette{position:relative;height:30px;display:flex;border:1.5px solid var(--ink);border-radius:4px;overflow:visible;margin-top:18px}
+.roulette .seg{height:100%;border-right:1px solid var(--surface);background:var(--accent);min-width:0}
+.roulette .marker{position:absolute;top:-16px;transform:translateX(-50%);font-family:var(--f-mono);font-size:11px;color:var(--ink);white-space:nowrap;transition:left .35s}
+.roulette .marker::after{content:"";position:absolute;left:50%;top:14px;width:2px;height:36px;margin-left:-1px;background:var(--ng)}
+.temp-row{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.samples{margin:0;padding-left:1.3em;display:grid;gap:2px}
+.stats{display:flex;flex-wrap:wrap;gap:20px}
+.stats div{display:grid}
+.stats b{font-family:var(--f-mono);font-size:22px;font-variant-numeric:tabular-nums}
+.stats span{font-size:13px;color:var(--muted)}
+
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:640px){.two{grid-template-columns:1fr}.temp-row{grid-template-columns:1fr}}
+.att-sent{font-size:19px;line-height:2.2}
+.att-sent span{padding:2px 3px;border-radius:3px;margin-right:2px}
+.att-sent .blank{border-bottom:2px dashed var(--ink);padding:0 1.5em}
+.cmp h3{font-size:15px}
+
+.quiz{display:grid;gap:22px}
+.q{display:grid;gap:8px}
+.q .opts{display:grid;gap:6px}
+.opt{text-align:left;border:1.5px solid var(--line);background:var(--surface);border-radius:6px;padding:8px 12px;cursor:pointer}
+.opt:hover{border-color:var(--accent)}
+.opt.right{border-color:var(--ok);box-shadow:inset 4px 0 0 var(--ok)}
+.opt.wrong{border-color:var(--ng);box-shadow:inset 4px 0 0 var(--ng)}
+.fb{font-size:14px;min-height:1.4em}
+.fb.ok{color:var(--ok)} .fb.ng{color:var(--ng)}
+.scale{overflow-x:auto}
+.scale table{border-collapse:collapse;width:100%;min-width:480px;font-size:14px}
+.scale th,.scale td{border-bottom:1px solid var(--line);padding:8px;text-align:left}
+.scale td.n{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+footer{margin-top:40px;font-size:13px;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+<header class="hero">
+  <span class="eyebrow">高校「情報」向け　体験教材</span>
+  <h1>AIの文章は、<br>「次に来そうなことば」を<br>1つずつ選んで作られる</h1>
+  <p class="lead">ChatGPTやClaudeのような<b>大規模言語モデル（LLM）</b>は、文章をいっぺんに考えているのではありません。いまある文章を見て、<mark>次に来ることばの確率</mark>を計算し、1つ選んで付け足す。これをくり返しています。このページでは、小さな「おもちゃのLLM」を実際に動かして、そのしくみを確かめます。</p>
+  <div>
+    <div class="loop" aria-label="文章生成のくり返し">
+      <div class="box"><b>① 区切る</b><small>文章をトークン（ことばの部品）に分けて番号にする</small></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="box"><b>② 予測する</b><small>次に来るトークンの確率を計算する</small></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="box"><b>③ 選ぶ</b><small>確率にしたがって1つ選ぶ（くじ引き）</small></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="box"><b>④ 付け足す</b><small>選んだトークンを文章の最後に足す</small></div>
+    </div>
+    <p class="loop-back">↺ ①〜④を「。」が出るまでくり返す</p>
+  </div>
+</header>
+
+<!-- STEP 1 -->
+<section class="step" id="step1">
+  <div class="step-head">
+    <span class="eyebrow">STEP 1</span>
+    <h2>ことばを「トークン」に区切って、番号にする</h2>
+    <p>コンピュータは文字の意味を直接は分かりません。そこでまず文章を<b>トークン</b>という小さな部品に区切り、それぞれに<b>番号（ID）</b>をつけます。LLMが扱っているのは、じつはこの番号の並びです。</p>
+  </div>
+  <div class="panel">
+    <label for="tokIn"><h3>好きな文を入力してみよう</h3></label>
+    <input type="text" id="tokIn" value="今日は天気がいいので公園に行く。" autocomplete="off">
+    <div class="chips" id="tokOut" aria-live="polite"></div>
+    <p class="note" id="tokNote"></p>
+  </div>
+  <p class="callout">本物のLLMのトークンは、単語よりもっと細かいことがあります。たとえば「メロンパン」が「メロン」「パン」に、英語の “unbelievable” が “un” “believ” “able” に分かれる、というイメージです。知らない新しい単語でも、部品の組み合わせで表せるようにしているのです。</p>
+</section>
+
+<!-- STEP 2 -->
+<section class="step" id="step2">
+  <div class="step-head">
+    <span class="eyebrow">STEP 2</span>
+    <h2>次のトークンを「確率」で予測し、くじ引きで選ぶ</h2>
+    <p>おもちゃのLLMは、学習した文章の中で<b>「直前の2語」の後に、どの語が何回来たか</b>を数えて確率にします。下の「1語すすめる」を押して、文章が1語ずつ育っていく様子を見てください。グラフの棒をクリックすると、<b>あなたがLLMになって</b>次の語を選べます。</p>
+  </div>
+  <div class="panel">
+    <div class="row" role="group" aria-label="書き出し">
+      <span class="note">書き出し：</span>
+      <div class="row" id="prompts"></div>
+    </div>
+    <div class="chips" id="genChips" aria-live="polite"></div>
+    <p class="gen-text" id="genText"></p>
+    <hr style="border:none;border-top:1px dashed var(--line);margin:0">
+    <p class="ctx-explain" id="ctxExplain"></p>
+    <div class="bars" id="bars"></div>
+    <div>
+      <div class="roulette" id="roulette" aria-hidden="true"></div>
+      <p class="note" id="rouletteNote" style="margin-top:6px">くじ引きのイメージ：0〜1の乱数を1つ引き、それが落ちた区間の語を選びます。区間が広い（確率が高い）語ほど当たりやすくなります。</p>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="stepBtn">1語すすめる</button>
+      <button class="btn" id="autoBtn">「。」まで自動で</button>
+      <button class="btn" id="resetBtn">最初から</button>
+    </div>
+  </div>
+</section>
+
+<!-- STEP 3 -->
+<section class="step" id="step3">
+  <div class="step-head">
+    <span class="eyebrow">STEP 3</span>
+    <h2>「温度」で、選び方の大胆さを変える</h2>
+    <p>LLMには<b>温度（temperature）</b>という設定があります。温度が低いと確率の高い語ばかり選ぶ「まじめ」な文に、高いと確率の低い語も選ばれやすい「冒険的」な文になります。同じ質問でもAIの答えが毎回少しずつ違うのは、このくじ引きがあるからです。</p>
+  </div>
+  <div class="panel">
+    <div class="temp-row">
+      <label for="temp"><h3>温度</h3></label>
+      <input type="range" id="temp" min="0.1" max="2.5" step="0.1" value="1">
+      <span><b class="num" id="tempVal">1.0</b>　<span id="tempDesc" class="note"></span></span>
+    </div>
+    <p class="note">温度を動かすと、STEP 2のグラフの確率も変わります。上にスクロールして確かめてみよう。</p>
+    <div class="row">
+      <button class="btn primary" id="multiBtn">いまの書き出しで5回生成して比べる</button>
+    </div>
+    <ol class="samples" id="samples"></ol>
+  </div>
+</section>
+
+<!-- STEP 4 -->
+<section class="step" id="step4">
+  <div class="step-head">
+    <span class="eyebrow">STEP 4</span>
+    <h2>確率はどこから来る？ ― 学習データ</h2>
+    <p>確率のもとになっているのは<b>学習に使った文章</b>です。おもちゃのLLMは下の文章だけで学習しています。文章を書きかえて「学習する」を押すと、予測が変わります（語と語の間はスペースで区切ってください）。</p>
+  </div>
+  <div class="panel">
+    <div class="stats" id="stats"></div>
+    <label for="corpus" class="note">学習データ（1行が1つの文）</label>
+    <textarea id="corpus" spellcheck="false"></textarea>
+    <div class="row">
+      <button class="btn primary" id="trainBtn">学習する</button>
+      <button class="btn" id="restoreBtn">元のデータに戻す</button>
+      <span class="note" id="trainMsg" aria-live="polite"></span>
+    </div>
+  </div>
+  <div class="panel">
+    <label for="pairSel"><h3>ある語の「次に来た語」を数えてみる</h3></label>
+    <select id="pairSel"></select>
+    <div class="bars" id="pairBars"></div>
+  </div>
+  <div class="panel">
+    <h3>もっともらしいウソ（ハルシネーション）を作ってみよう</h3>
+    <p>STEP 2で書き出しを「<b>富士山 は</b>」にして、何回か生成してみてください。「富士山は日本で一番<mark>大きい湖</mark>です。」のような文が出ることがあります。</p>
+    <p class="note">学習データには「〜は日本で一番高い山です」「〜は日本で一番大きい湖です」の両方があります。モデルは<b>ことばのつながりとして自然か</b>だけを見ていて、<b>内容が正しいか</b>は確かめていません。だから、文法的には自然なのに事実としてまちがった文を作ってしまいます。本物のLLMでも同じことが起こり、これを<b>ハルシネーション</b>と呼びます。</p>
+    <div class="row"><button class="btn" id="fujiBtn">書き出しを「富士山 は」にしてSTEP 2へ</button></div>
+  </div>
+</section>
+
+<!-- STEP 5 -->
+<section class="step" id="step5">
+  <div class="step-head">
+    <span class="eyebrow">STEP 5</span>
+    <h2>本物のLLMは、文章全体に「注目」する</h2>
+    <p>おもちゃのLLMは直前の2語しか見ません。本物のLLMは<b>Transformer（トランスフォーマー）</b>というしくみで、それまでの文章全体を見わたし、どの語が大事かに<b>注目（Attention）</b>して次の語を予測します。下の2つの文はどちらも「とても」で終わりますが、続きは変わるはずです。</p>
+  </div>
+  <div class="panel">
+    <div class="row" id="attTabs" role="group" aria-label="例文"></div>
+    <p class="att-sent" id="attSent"></p>
+    <p class="note">黄色が濃い語ほど、次の語を決めるときに強く注目している、というイメージです（説明のために作った値です）。</p>
+    <div class="two cmp">
+      <div class="panel" style="background:var(--bg)">
+        <h3>おもちゃのLLM（直前の「とても」だけを見る）</h3>
+        <div class="bars" id="attToy"></div>
+      </div>
+      <div class="panel" style="background:var(--bg)">
+        <h3>本物のLLM（文章全体を見る）のイメージ</h3>
+        <div class="bars" id="attReal"></div>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <h3>おもちゃと本物の、規模のちがい</h3>
+    <div class="scale">
+      <table>
+        <thead><tr><th></th><th>このページのおもちゃ</th><th>本物のLLM（おおよそ）</th></tr></thead>
+        <tbody>
+          <tr><th>学習した文章</th><td class="n" id="scaleTok">約200トークン</td><td>数兆〜数十兆トークン（本や Web の文章など）</td></tr>
+          <tr><th>確率の求め方</th><td>回数を数えて割り算</td><td>ニューラルネットワークで計算</td></tr>
+          <tr><th>調整する数値（パラメータ）</th><td>なし（回数表だけ）</td><td>数十億〜1兆個以上</td></tr>
+          <tr><th>見る範囲</th><td>直前の2語</td><td>数万〜数十万トークン分の文章全体</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">チャットで使うAIは、このあとさらに「質問にていねいに答える」「危険な答えをさける」練習（人間の評価をもとにした追加学習）もしています。それでも、文章を作る基本は「次のトークンを予測して選ぶ」のくり返しです。</p>
+  </div>
+</section>
+
+<!-- まとめ -->
+<section class="step" id="quiz">
+  <div class="step-head">
+    <span class="eyebrow">まとめ</span>
+    <h2>確認クイズ</h2>
+  </div>
+  <div class="panel quiz" id="quizBox"></div>
+  <div class="callout">
+    <b>AIとつきあうときのポイント</b><br>
+    LLMの文章は「もっともらしい」ことばの並びであって、正しさが保証されたものではありません。大事な情報は、教科書や公式な資料など<b>別の情報源で確かめる</b>習慣をつけましょう。
+  </div>
+</section>
+
+<footer>このページのモデルは、しくみを説明するための小さな「回数表モデル（トライグラム）」です。STEP 5の注目の強さと本物のLLMの確率は、説明用に作った値です。</footer>
+</div>
+
+<script>
+const DEFAULT_CORPUS = `今日 は 天気 が いい ので 公園 に 行く 。
+今日 は 雨 が 降って いる ので 家 で 本 を 読む 。
+今日 の 昼ごはん は カレー です 。
+明日 は 天気 が いい らしい 。
+明日 は 友達 と 公園 で サッカー を する 。
+私 は 毎朝 パン を 食べる 。
+私 は 毎朝 ご飯 を 食べる 。
+私 は 猫 が 好き です 。
+私 は 数学 が 好き です 。
+私 は 音楽 を 聞く の が 好き です 。
+兄 は 犬 が 好き です 。
+猫 は 魚 が 好き です 。
+猫 が 窓 の 外 を 見て いる 。
+犬 が 公園 で 走って いる 。
+友達 と 駅 で 会う 。
+放課後 に 友達 と 図書館 で 勉強 する 。
+放課後 は 部活 で サッカー を する 。
+図書館 で 本 を 読む 。
+富士山 は 日本 で 一番 高い 山 です 。
+琵琶湖 は 日本 で 一番 大きい 湖 です 。
+信濃川 は 日本 で 一番 長い 川 です 。
+数学 の テスト は 明日 です 。
+英語 の テスト は 難しい です 。
+カレー は とても おいしい です 。
+パン は とても おいしい です 。
+この 本 は とても おもしろい です 。`;
+
+const SEP = "\u0001";
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let M;
+
+function inc(o, k, c){ (o[k] ||= {}); o[k][c] = (o[k][c] || 0) + 1; }
+function train(text){
+  const m = {tri:{}, bi:{}, uni:{}, vocab:[], nSent:0, nTok:0};
+  const vs = new Set();
+  text.split("\n").forEach(line => {
+    const t = line.trim().split(/\s+/).filter(Boolean);
+    if(!t.length) return;
+    if(t[t.length-1] !== "。") t.push("。");
+    m.nSent++; m.nTok += t.length;
+    const s = ["<s>","<s>", ...t];
+    for(let i = 2; i < s.length; i++){
+      inc(m.tri, s[i-2] + SEP + s[i-1], s[i]);
+      inc(m.bi, s[i-1], s[i]);
+      m.uni[s[i]] = (m.uni[s[i]] || 0) + 1;
+      vs.add(s[i]);
+    }
+  });
+  m.vocab = [...vs];
+  M = m;
+}
+function idOf(t){ const i = M.vocab.indexOf(t); return i < 0 ? null : i + 1; }
+function predict(ctx){
+  const a = ctx[ctx.length-2], b = ctx[ctx.length-1];
+  if(M.tri[a + SEP + b]) return {counts:M.tri[a + SEP + b], level:3, a, b};
+  if(M.bi[b]) return {counts:M.bi[b], level:2, a, b};
+  return {counts:M.uni, level:1, a, b};
+}
+function distro(counts, T){
+  const w = Object.entries(counts).map(([k,c]) => [k, c, Math.pow(c, 1/T)]);
+  const s = w.reduce((x,y) => x + y[2], 0);
+  return w.map(([k,c,v]) => ({tok:k, count:c, p:v/s})).sort((x,y) => y.p - x.p || y.count - x.count);
+}
+function sample(d){
+  const r = Math.random(); let acc = 0;
+  for(const e of d){ acc += e.p; if(r < acc) return {tok:e.tok, r}; }
+  return {tok:d[d.length-1].tok, r};
+}
+const T = () => parseFloat($("#temp").value);
+const show = t => t === "<s>" ? "（文のはじめ）" : t;
+const pct = p => (p*100 >= 10 ? (p*100).toFixed(0) : (p*100).toFixed(1)) + "%";
+
+/* ---------- STEP 1 ---------- */
+function tokenize(str){
+  const s = str.replace(/\s+/g, "");
+  const voc = [...M.vocab].sort((a,b) => b.length - a.length);
+  const out = []; let i = 0;
+  while(i < s.length){
+    const hit = voc.find(v => s.startsWith(v, i));
+    if(hit){ out.push({t:hit, id:idOf(hit)}); i += hit.length; }
+    else { out.push({t:s[i], id:null}); i++; }
+  }
+  return out;
+}
+function renderTok(){
+  const toks = tokenize($("#tokIn").value);
+  $("#tokOut").innerHTML = toks.map(x =>
+    `<span class="chip${x.id ? "" : " unk"}"><span class="t">${esc(x.t)}</span><span class="id">${x.id ? "ID " + x.id : "未知"}</span></span>`).join("");
+  const unk = toks.filter(x => !x.id).length;
+  $("#tokNote").innerHTML = toks.length
+    ? `${toks.length}個のトークンに分かれました。コンピュータから見ると、この文は <span class="num">[${toks.map(x => x.id ?? "?").join(", ")}]</span> という番号の列です。` +
+      (unk ? `<br>点線の文字は、おもちゃのLLMの辞書（${M.vocab.length}語）にないので1文字ずつに分けました。` : "")
+    : "文を入力すると、ここにトークンが表示されます。";
+}
+
+/* ---------- STEP 2 / 3 ---------- */
+const PROMPTS = [["今日","は"],["私","は"],["猫","が"],["放課後","に"],["富士山","は"],["明日","は"]];
+let prompt = PROMPTS[0], gen = [...prompt], lastPick = null, autoTimer = null;
+
+function renderPrompts(){
+  $("#prompts").innerHTML = PROMPTS.map((p,i) =>
+    `<button class="pill" data-i="${i}" aria-pressed="${p === prompt}">${esc(p.join(" "))}</button>`).join("");
+}
+function finished(){ return gen[gen.length-1] === "。" || gen.length >= 40; }
+
+function renderGen(){
+  const n = prompt.length;
+  $("#genChips").innerHTML = gen.map((t,i) => {
+    const cls = i < n ? " prompt" : (i === gen.length-1 && lastPick ? " new" : "");
+    return `<span class="chip${cls}"><span class="t">${esc(t)}</span><span class="id">ID ${idOf(t) ?? "?"}</span></span>`;
+  }).join("");
+  $("#genText").textContent = "読むと：" + gen.join("");
+
+  const done = finished();
+  $("#stepBtn").disabled = done; $("#autoBtn").disabled = done;
+  if(done){
+    $("#ctxExplain").innerHTML = `<b>「。」が選ばれたので、文が完成しました。</b>「最初から」で別の文を作ってみよう。`;
+    $("#bars").innerHTML = ""; $("#roulette").innerHTML = "";
+    return;
+  }
+  const pr = predict(["<s>","<s>", ...gen]);
+  const d = distro(pr.counts, T());
+  const total = Object.values(pr.counts).reduce((a,b) => a + b, 0);
+  let msg;
+  if(pr.level === 3) msg = `学習データで「<mark>${esc(show(pr.a))} ${esc(show(pr.b))}</mark>」の次に来た語を数えると、全部で <b class="num">${total}</b> 回。その回数から確率を出します。`;
+  else if(pr.level === 2) msg = `「${esc(show(pr.a))} ${esc(show(pr.b))}」という並びは学習データにありません。そこで直前の1語「<mark>${esc(show(pr.b))}</mark>」だけで数えます（全部で <b class="num">${total}</b> 回）。`;
+  else msg = `「${esc(show(pr.b))}」は学習データにない語なので、全体でよく出る語の回数で予測します。`;
+  $("#ctxExplain").innerHTML = msg;
+
+  const top = d.slice(0, 8), rest = d.slice(8);
+  let html = top.map(e =>
+    `<button class="bar${lastPick && lastPick.tok === e.tok ? " picked" : ""}" data-tok="${esc(e.tok)}" aria-label="${esc(e.tok)} ${pct(e.p)} を選ぶ">
+      <span class="lab">${esc(e.tok)}<small>${e.count}回</small></span>
+      <span class="track"><span class="fill" style="width:${(e.p*100).toFixed(2)}%"></span></span>
+      <span class="pct">${pct(e.p)}</span></button>`).join("");
+  if(rest.length){
+    const rp = rest.reduce((a,b) => a + b.p, 0);
+    html += `<button class="bar" disabled><span class="lab">ほか${rest.length}語</span><span class="track"><span class="fill" style="width:${(rp*100).toFixed(2)}%;opacity:.4"></span></span><span class="pct">${pct(rp)}</span></button>`;
+  }
+  $("#bars").innerHTML = html;
+
+  $("#roulette").innerHTML = d.map((e,i) =>
+    `<span class="seg" title="${esc(e.tok)} ${pct(e.p)}" style="flex:0 0 ${(e.p*100).toFixed(3)}%;opacity:${Math.max(.25, 1 - i*.12)}"></span>`).join("")
+    + `<span class="marker" id="marker" style="left:${lastPick ? (lastPick.r*100).toFixed(2) : 0}%;${lastPick && lastPick.r != null ? "" : "display:none"}">乱数 ${lastPick && lastPick.r != null ? lastPick.r.toFixed(2) : ""}</span>`;
+}
+
+function stepOnce(){
+  if(finished()) return;
+  const pr = predict(["<s>","<s>", ...gen]);
+  const d = distro(pr.counts, T());
+  const s = sample(d);
+  gen.push(s.tok);
+  lastPick = {tok:s.tok, r:s.r};
+  renderGen();
+  // マーカーは「選んだ時点の」くじを示す：直前の分布を描き直して位置を見せる
+  showLastRoll(d, s);
+}
+function showLastRoll(d, s){
+  if(finished()) return;
+  $("#rouletteNote").innerHTML = `さっきのくじ：乱数 <b class="num">${s.r.toFixed(2)}</b> → 「<mark>${esc(s.tok)}</mark>」（確率 ${pct(d.find(e => e.tok === s.tok).p)}）が選ばれました。グラフは、次の1語のための新しい確率です。`;
+  const mk = $("#marker"); if(mk) mk.style.display = "none";
+}
+function choose(tok){
+  if(finished()) return;
+  stopAuto();
+  gen.push(tok); lastPick = {tok, r:null};
+  $("#rouletteNote").innerHTML = `あなたが「<mark>${esc(tok)}</mark>」を選びました。グラフは、次の1語のための新しい確率です。`;
+  renderGen();
+}
+function reset(){
+  stopAuto(); gen = [...prompt]; lastPick = null;
+  $("#rouletteNote").textContent = "くじ引きのイメージ：0〜1の乱数を1つ引き、それが落ちた区間の語を選びます。区間が広い（確率が高い）語ほど当たりやすくなります。";
+  renderGen();
+}
+function stopAuto(){ if(autoTimer){ clearInterval(autoTimer); autoTimer = null; $("#autoBtn").textContent = "「。」まで自動で"; } }
+function toggleAuto(){
+  if(autoTimer){ stopAuto(); return; }
+  $("#autoBtn").textContent = "止める";
+  $("#autoBtn").disabled = false;
+  autoTimer = setInterval(() => { stepOnce(); if(finished()) stopAuto(); }, 650);
+}
+function generateFull(start){
+  const g = [...start];
+  while(g[g.length-1] !== "。" && g.length < 40){
+    g.push(sample(distro(predict(["<s>","<s>", ...g]).counts, T())).tok);
+  }
+  return g.join("");
+}
+function renderTemp(){
+  const t = T();
+  $("#tempVal").textContent = t.toFixed(1);
+  $("#tempDesc").textContent = t < 0.5 ? "まじめ：ほぼ1位の語だけを選ぶ" : t <= 1.2 ? "ふつう：学習データの割合どおり" : "冒険的：めずらしい語も出やすい";
+}
+
+/* ---------- STEP 4 ---------- */
+function renderStats(){
+  $("#stats").innerHTML = `<div><b>${M.nSent}</b><span>文</span></div><div><b>${M.nTok}</b><span>トークン</span></div><div><b>${M.vocab.length}</b><span>語彙（ちがう語の数）</span></div>`;
+  $("#scaleTok").textContent = `${M.nTok}トークン（${M.nSent}文）`;
+  const prev = $("#pairSel").value;
+  const opts = M.vocab.filter(v => M.bi[v] && v !== "。").sort((a,b) => (M.uni[b]||0) - (M.uni[a]||0));
+  $("#pairSel").innerHTML = opts.map(v => `<option value="${esc(v)}">${esc(v)}（${M.uni[v]}回登場）</option>`).join("");
+  $("#pairSel").value = opts.includes(prev) ? prev : (opts.includes("は") ? "は" : opts[0]);
+  renderPair();
+}
+function barsHTML(list){
+  return list.map(e => `<div class="bar" style="cursor:default"><span class="lab">${esc(e.tok)}<small>${e.count != null ? e.count + "回" : ""}</small></span><span class="track"><span class="fill" style="width:${(e.p*100).toFixed(2)}%"></span></span><span class="pct">${pct(e.p)}</span></div>`).join("");
+}
+function renderPair(){
+  const v = $("#pairSel").value;
+  if(!v || !M.bi[v]){ $("#pairBars").innerHTML = ""; return; }
+  $("#pairBars").innerHTML = barsHTML(distro(M.bi[v], 1).slice(0, 10));
+}
+
+/* ---------- STEP 5 ---------- */
+const ATT = [
+  {label:"メロンパンの話",
+   toks:["昨日","駅前","の","パン屋","で","メロンパン","を","買った","。","家","で","それ","を","食べたら","とても"],
+   w:[.05,.08,0,.35,0,1,0,.25,0,.05,0,.45,0,.7,.55],
+   real:[["おいしかった",.58],["甘かった",.22],["ふわふわだった",.12],["難しかった",.01]]},
+  {label:"テストの話",
+   toks:["昨日","の","数学","の","テスト","は","思った","より","とても"],
+   w:[.1,0,.6,0,1,.1,.45,.4,.55],
+   real:[["難しかった",.55],["簡単だった",.24],["長かった",.12],["おいしかった",.003]]}
+];
+let attI = 0;
+function renderAtt(){
+  $("#attTabs").innerHTML = ATT.map((a,i) => `<button class="pill" data-i="${i}" aria-pressed="${i === attI}">${a.label}</button>`).join("");
+  const a = ATT[attI];
+  $("#attSent").innerHTML = a.toks.map((t,i) =>
+    `<span style="background:color-mix(in srgb, var(--hi) ${Math.round(a.w[i]*100)}%, transparent)">${esc(t)}</span>`).join("") + `<span class="blank" aria-label="空欄">？</span>`;
+  const toy = M.bi["とても"] ? distro(M.bi["とても"], 1).slice(0, 4) : [];
+  $("#attToy").innerHTML = toy.length ? barsHTML(toy) + `<p class="note">どちらの文でも同じ予測になります。「テストがおいしい」のような変な続きが出てしまいます。</p>`
+    : `<p class="note">学習データに「とても」がありません。</p>`;
+  $("#attReal").innerHTML = barsHTML(a.real.map(([tok,p]) => ({tok, p}))) + `<p class="note">「${a.label === "テストの話" ? "テスト" : "メロンパン"}」に注目しているので、話に合った続きを選べます。</p>`;
+}
+
+/* ---------- QUIZ ---------- */
+const QUIZ = [
+  {q:"LLMが1回の計算で決めているのはどれ？", o:["文章全体","次に来るトークン1つ","段落の数"], a:1,
+   e:"1回の計算で次のトークン1つを選び、それをくり返して長い文章にしています。"},
+  {q:"温度を高くすると、どうなる？", o:["いつも同じ文が出るようになる","確率の低い語も選ばれやすくなり、文が多様になる（ときに変になる）","文章の内容が正しくなる"], a:1,
+   e:"温度を上げると確率の差が小さくなり、めずらしい語も当たりやすくなります。"},
+  {q:"「富士山は日本で一番大きい湖です。」と生成されたのはなぜ？", o:["モデルが富士山を湖だと覚えているから","ことばのつながりとしては自然だが、正しいかどうかは確かめていないから","学習データにその文がそのまま入っていたから"], a:1,
+   e:"モデルは「もっともらしいつながり」で選んでいます。これがハルシネーションの原因の1つです。"},
+  {q:"本物のLLMが、おもちゃのLLMより自然な文を作れる理由として正しいのは？", o:["直前の2語だけを見ているから","文章全体を見て、大事な語に注目（Attention）して予測するから","インターネットで毎回正解を検索しているから"], a:1,
+   e:"Transformerの注目のしくみで、離れた位置の語の情報も使えます。"}
+];
+function renderQuiz(){
+  $("#quizBox").innerHTML = QUIZ.map((x,qi) =>
+    `<div class="q"><h3>Q${qi+1}. ${x.q}</h3><div class="opts">${x.o.map((o,oi) =>
+      `<button class="opt" data-q="${qi}" data-o="${oi}">${o}</button>`).join("")}</div><p class="fb" id="fb${qi}" aria-live="polite"></p></div>`).join("");
+}
+
+/* ---------- events ---------- */
+$("#tokIn").addEventListener("input", renderTok);
+$("#prompts").addEventListener("click", e => {
+  const b = e.target.closest(".pill"); if(!b) return;
+  prompt = PROMPTS[+b.dataset.i]; renderPrompts(); reset();
+});
+$("#bars").addEventListener("click", e => {
+  const b = e.target.closest(".bar[data-tok]"); if(b) choose(b.dataset.tok);
+});
+$("#stepBtn").addEventListener("click", () => { stopAuto(); stepOnce(); });
+$("#autoBtn").addEventListener("click", toggleAuto);
+$("#resetBtn").addEventListener("click", reset);
+$("#temp").addEventListener("input", () => { renderTemp(); renderGen(); });
+$("#multiBtn").addEventListener("click", () => {
+  $("#samples").innerHTML = Array.from({length:5}, () => `<li>${esc(generateFull(prompt))}</li>`).join("")
+    + `<p class="note">書き出し「${esc(prompt.join(" "))}」／温度 ${T().toFixed(1)}</p>`;
+});
+$("#trainBtn").addEventListener("click", () => {
+  train($("#corpus").value); renderStats(); renderTok(); reset(); renderAtt();
+  $("#trainMsg").textContent = `学習しました（${M.nSent}文）。STEP 2の予測が新しいデータにもとづくようになりました。`;
+});
+$("#restoreBtn").addEventListener("click", () => { $("#corpus").value = DEFAULT_CORPUS; $("#trainBtn").click(); });
+$("#pairSel").addEventListener("change", renderPair);
+$("#fujiBtn").addEventListener("click", () => {
+  prompt = PROMPTS[4]; renderPrompts(); reset();
+  $("#step2").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+});
+$("#attTabs").addEventListener("click", e => { const b = e.target.closest(".pill"); if(b){ attI = +b.dataset.i; renderAtt(); } });
+$("#quizBox").addEventListener("click", e => {
+  const b = e.target.closest(".opt"); if(!b) return;
+  const qi = +b.dataset.q, oi = +b.dataset.o, x = QUIZ[qi];
+  b.parentElement.querySelectorAll(".opt").forEach(o => o.classList.remove("right","wrong"));
+  const fb = $("#fb" + qi);
+  if(oi === x.a){ b.classList.add("right"); fb.className = "fb ok"; fb.textContent = "正解！ " + x.e; }
+  else { b.classList.add("wrong"); fb.className = "fb ng"; fb.textContent = "もう一度考えてみよう。"; }
+});
+
+/* ---------- boot ---------- */
+$("#corpus").value = DEFAULT_CORPUS;
+train(DEFAULT_CORPUS);
+renderTemp(); renderPrompts(); renderTok(); renderGen(); renderStats(); renderAtt(); renderQuiz();
+</script>
+
+</body>
+</html>
